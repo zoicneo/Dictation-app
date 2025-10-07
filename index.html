@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Dictation App</title>
+    <link rel="stylesheet" href="/index.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script type="importmap">
+      {
+        "imports": {
+          "@google/genai": "https://esm.sh/@google/genai@^0.8.0",
+          "marked": "https://esm.sh/marked@^4.0.0"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <div class="app-container">
+      <div class="sidebar">
+        <div class="sidebar-header">
+          <h2 class="sidebar-title">My Notes</h2>
+          <div class="sidebar-header-actions">
+            <button id="importButton" class="new-note-btn" title="Import Data">
+              <i class="fas fa-upload"></i>
+            </button>
+            <button id="exportButton" class="new-note-btn" title="Export Data">
+              <i class="fas fa-download"></i>
+            </button>
+            <button id="newFolderButton" class="new-note-btn" title="New Folder">
+              <i class="fas fa-folder-plus"></i>
+            </button>
+            <button id="newNoteSidebarButton" class="new-note-btn" title="New Note">
+              <i class="fas fa-plus"></i>
+            </button>
+          </div>
+        </div>
+        <div class="sidebar-search">
+          <i class="fas fa-search search-icon"></i>
+          <input type="search" id="searchInput" placeholder="Search notes...">
+        </div>
+        <div class="notes-list-container">
+          <ul id="notesList" class="notes-list"></ul>
+        </div>
+      </div>
+
+      <div class="main-content">
+        <div class="note-area">
+          <div class="note-header">
+            <div class="editor-title" contenteditable="true" placeholder="Untitled Note">
+              Untitled Note
+            </div>
+            <div class="tab-navigation-container">
+              <div class="tab-navigation">
+                <button class="tab-button active" data-tab="note">Polished</button>
+                <button class="tab-button" data-tab="intelligence">Intelligence</button>
+                <button id="tasksTabButton" class="tab-button hidden" data-tab="tasks">Tasks</button>
+                <button class="tab-button" data-tab="raw">Raw</button>
+                <div class="active-tab-indicator"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="goal-input-container">
+            <i class="fas fa-bullseye goal-icon"></i>
+            <input type="text" id="goalInput" placeholder="Optional: Define a goal to structure this note (e.g., 'a blog post about X')">
+          </div>
+
+          <div class="note-content-wrapper">
+             <div id="polishedNote" class="note-content active polished-editor-container">
+              <textarea id="polishedNoteEditor" class="markdown-editor" placeholder="Start writing your Markdown here..."></textarea>
+              <div id="polishedNotePreview" class="markdown-preview"></div>
+            </div>
+            <div id="noteSources" class="note-sources-container hidden">
+                <div class="sources-header">
+                    <h3>Sources</h3>
+                    <select id="citationStyleSelector" class="citation-style-selector">
+                        <option value="APA">APA</option>
+                        <option value="MLA">MLA</option>
+                        <option value="Chicago">Chicago</option>
+                    </select>
+                </div>
+                <div id="sourcesList" class="sources-list"></div>
+            </div>
+            <div
+              id="audioIntelligence"
+              class="note-content"
+              placeholder="Audio intelligence will appear here..."
+            ></div>
+            <div id="tasksContainer" class="note-content" placeholder="Tasks and action items will appear here...">
+            </div>
+            <div
+              id="rawTranscription"
+              class="note-content"
+              contenteditable="true"
+              placeholder="Raw transcription will appear here..."
+            ></div>
+          </div>
+        </div>
+
+        <div class="recording-interface">
+          <div id="liveRecordingTitle" class="live-recording-title" style="display: none">
+            Recording
+          </div>
+          <canvas id="liveWaveformCanvas" style="display: none"></canvas>
+          <div id="liveRecordingTimerDisplay" class="live-recording-timer" style="display: none">
+            00:00.00
+          </div>
+
+          <div class="status-indicator">
+            <span id="recordingStatus" class="status-text">Ready to record</span>
+          </div>
+
+          <div class="recording-controls">
+            <button class="action-button" id="themeToggleButton" title="Toggle Theme">
+              <i class="fas fa-sun"></i>
+            </button>
+
+            <button id="recordButton" class="record-button" title="Start/Stop Recording">
+              <div class="record-button-inner">
+                <i class="fas fa-microphone"></i>
+              </div>
+              <svg class="record-waves" viewBox="0 0 200 200">
+                <circle class="wave wave1" cx="100" cy="100" r="40" />
+                <circle class="wave wave2" cx="100" cy="100" r="70" />
+                <circle class="wave wave3" cx="100" cy="100" r="100" />
+              </svg>
+              <span class="record-text">Record</span>
+            </button>
+
+            <button class="action-button" id="saveButton" title="Save Note">
+              <i class="fas fa-save"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="contextMenu" class="context-menu">
+        <button data-action="rename">Rename</button>
+        <button data-action="delete">Delete</button>
+    </div>
+
+    <input type="file" id="importFileInput" accept=".json" style="display: none;">
+    <div id="micStatus" class="debug-panel"></div>
+
+    <script>
+      document.addEventListener("DOMContentLoaded", () => {
+        const tabNav = document.querySelector(".tab-navigation");
+        const tabButtons = tabNav.querySelectorAll(".tab-button");
+        const activeTabIndicator = tabNav.querySelector(".active-tab-indicator");
+        const noteContents = document.querySelectorAll(".note-content");
+
+        function setActiveTab(activeButton, skipAnimation = false) {
+          if (!activeButton || !activeTabIndicator) return;
+
+          tabButtons.forEach((btn) => btn.classList.remove("active"));
+          activeButton.classList.add("active");
+
+          const tabName = activeButton.getAttribute("data-tab");
+          noteContents.forEach((content) => {
+            content.classList.remove("active");
+          });
+          
+          const sourcesContainer = document.getElementById('noteSources');
+          if (tabName === 'note') {
+             // Handled by main app logic for showing/hiding sources
+          } else {
+            sourcesContainer.classList.add('hidden');
+          }
+
+
+          if (tabName === "raw") {
+            document.getElementById("rawTranscription").classList.add("active");
+          } else if (tabName === "intelligence") {
+            document.getElementById("audioIntelligence").classList.add("active");
+          } else if (tabName === "tasks") {
+            document.getElementById("tasksContainer").classList.add("active");
+          } else {
+            document.getElementById("polishedNote").classList.add("active");
+          }
+
+          const originalTransition = activeTabIndicator.style.transition;
+          if (skipAnimation) {
+            activeTabIndicator.style.transition = "none";
+          } else {
+            activeTabIndicator.style.transition = "";
+          }
+
+          activeTabIndicator.style.left = `${activeButton.offsetLeft}px`;
+          activeTabIndicator.style.width = `${activeButton.offsetWidth}px`;
+
+          if (skipAnimation) {
+            activeTabIndicator.offsetHeight;
+            activeTabIndicator.style.transition = originalTransition;
+          }
+        }
+
+        tabButtons.forEach((button) => {
+          button.addEventListener("click", (e) => {
+            setActiveTab(e.currentTarget);
+          });
+        });
+
+        const initiallyActiveButton = tabNav.querySelector(".tab-button.active");
+        if (initiallyActiveButton) {
+          requestAnimationFrame(() => {
+            setActiveTab(initiallyActiveButton, true);
+          });
+        }
+
+        window.addEventListener("resize", () => {
+          requestAnimationFrame(() => {
+            const currentActiveButton = tabNav.querySelector(".tab-button.active");
+            if (currentActiveButton) {
+              setActiveTab(currentActiveButton, true);
+            }
+          });
+        });
+      });
+    </script>
+    <script>
+      // This script remains for other contenteditable elements like the title and raw transcription
+      document.addEventListener('DOMContentLoaded', () => {
+        document
+          .querySelectorAll('[contenteditable][placeholder]')
+          .forEach((el) => {
+            const placeholder = el.getAttribute('placeholder');
+            function updatePlaceholderState() {
+              if (el.textContent.trim() === '') {
+                el.textContent = placeholder;
+                el.classList.add('placeholder-active');
+              } else if (el.textContent.trim() !== placeholder) {
+                 el.classList.remove('placeholder-active');
+              }
+            }
+            updatePlaceholderState();
+            el.addEventListener('focus', function () {
+              if (this.textContent.trim() === placeholder) {
+                this.textContent = '';
+                this.classList.remove('placeholder-active');
+              }
+            });
+            el.addEventListener('blur', updatePlaceholderState);
+          });
+      });
+    </script>
+  </body>
+</html>
